@@ -186,6 +186,57 @@ public:
 
   double get_cycle() const { return cycle; }
   int get_maxcycle() const { return maxcycle; }
+  void limitCouplingStep(double seconds) { if (time_step > seconds) time_step = seconds; }
+  void skipCouplingTime(double seconds)
+  {
+    double minutes = seconds / 60.0;
+    cycle += minutes;
+    previous += minutes;
+    time_1 += minutes;
+    save_time += minutes;
+    creep_time += minutes;
+    creep_time2 += minutes;
+    creep_time3 += minutes;
+    grass_grow_interval += minutes;
+    soil_erosion_time += minutes;
+    soil_development_time += minutes;
+    tx += minutes;
+    Tx += minutes;
+    tlastcalc += minutes;
+  }
+  double couplingX() const { return xll; }
+  double couplingY() const { return yll; }
+  double couplingSpacing() const { return DX; }
+  double couplingNodata() const { return no_data_value; }
+  double couplingElevation(int row, int column) const { return elev[row + 1][column + 1]; }
+  double couplingWater(int row, int column) const { return water_depth[row + 1][column + 1]; }
+  double couplingSuspended(int row, int column) const { return Vsusptot[row + 1][column + 1]; }
+  bool couplingHasGrains(int row, int column) const { return index[row + 1][column + 1] != -9999; }
+  double couplingGrain(int row, int column, int layer, int fraction) const
+  {
+    int cell = index[row + 1][column + 1];
+    return layer == 0 ? grain[cell][fraction + 1] : strata[cell][layer - 1][fraction];
+  }
+  int applyCouplingState(const double *elevation, const double *inventory, int count);
+  void drainCouplingWater()
+  {
+    water_depth = 0.0;
+    Vsusptot = 0.0;
+    qx = 0.0;
+    qy = 0.0;
+    qxs = 0.0;
+    qys = 0.0;
+    Vel = 0.0;
+    waterinput = 0.0;
+    waterOut = 0.0;
+  }
+  int couplingDeepLayers() const;
+  void couplingDeep(int row, int column, int layers, double *inventory) const;
+  void applyCouplingDeep(int row, int column, int layers, const double *inventory);
+  std::vector<double> couplingSedimentVolumes() const
+  {
+    return std::vector<double>(sum_grain.begin() + 1, sum_grain.begin() + G_MAX);
+  }
 
   /// @brief Zeros certain arrays which have to be reset every timestep
   /// or every certain number of timesteps.
@@ -432,6 +483,8 @@ private:
   string read_fname;
 
   bool uniquefilecheck = false;
+  bool couplingactive = false;
+  std::vector<std::vector<std::array<double, 9>>> couplingdeep;
 
   //constants
   const double root = 7.07;

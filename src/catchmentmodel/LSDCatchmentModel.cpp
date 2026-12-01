@@ -3871,6 +3871,80 @@ void LSDCatchmentModel::scan_area()
 //  13) soil_development
 //
 // =-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+int LSDCatchmentModel::applyCouplingState(const double *elevation, const double *inventory, int count)
+{
+  if (hydro_only || count != static_cast<int>(imax * jmax)) return 1;
+  int required = 0;
+  for (unsigned row = 1; row <= imax; ++row)
+    for (unsigned column = 1; column <= jmax; ++column)
+      if (elev[row][column] != no_data_value && index[row][column] == -9999) ++required;
+  if (grain_array_tot + required >= grain.dim1()) return 2;
+  if (!couplingactive)
+  {
+    couplingdeep.resize(grain.dim1());
+    couplingactive = true;
+  }
+
+  for (unsigned row = 1; row <= imax; ++row)
+  {
+    for (unsigned column = 1; column <= jmax; ++column)
+    {
+      if (elev[row][column] == no_data_value) continue;
+      const int position = (row - 1) * jmax + column - 1;
+      if (index[row][column] == -9999) index[row][column] = ++grain_array_tot;
+      const int cell = index[row][column];
+      grain[cell][0] = 0.0;
+      grain[cell][G_MAX] = 0.0;
+      for (int fraction = 0; fraction < 9; ++fraction)
+      {
+        grain[cell][fraction + 1] = inventory[position * 99 + fraction];
+        for (int layer = 0; layer < 10; ++layer)
+          strata[cell][layer][fraction] = inventory[position * 99 + (layer + 1) * 9 + fraction];
+      }
+      elev[row][column] = elevation[position];
+    }
+  }
+  return 0;
+}
+
+int LSDCatchmentModel::couplingDeepLayers() const
+{
+  std::size_t layers = 0;
+  for (const auto &column : couplingdeep) layers = std::max(layers, column.size());
+  return static_cast<int>(layers);
+}
+
+void LSDCatchmentModel::couplingDeep(int row, int column, int layers, double *inventory) const
+{
+  const auto &deep = couplingdeep[index[row + 1][column + 1]];
+  for (int layer = 0; layer < layers; ++layer)
+    for (int fraction = 0; fraction < 9; ++fraction)
+      inventory[layer * 9 + fraction] = layer < static_cast<int>(deep.size()) ?
+        deep[deep.size() - 1 - layer][fraction] : 0.0;
+}
+
+void LSDCatchmentModel::applyCouplingDeep(int row, int column, int layers, const double *inventory)
+{
+  const int cell = index[row + 1][column + 1];
+  auto &deep = couplingdeep[cell];
+  deep.clear();
+  for (int layer = layers - 1; layer >= 0; --layer)
+  {
+    std::array<double, 9> material;
+    for (int fraction = 0; fraction < 9; ++fraction)
+      material[fraction] = inventory[layer * 9 + fraction];
+    deep.push_back(material);
+  }
+  double depth = 0.0;
+  for (int fraction = 0; fraction < 9; ++fraction)
+  {
+    depth += grain[cell][fraction + 1];
+    for (int layer = 0; layer < 10; ++layer) depth += strata[cell][layer][fraction];
+    for (const auto &layer : deep) depth += layer[fraction];
+  }
+  bedrock[row + 1][column + 1] = elev[row + 1][column + 1] - depth;
+}
+
 void LSDCatchmentModel::sort_active(int x,int y)
 {
   int xyindex;
@@ -3893,6 +3967,12 @@ void LSDCatchmentModel::sort_active(int x,int y)
 
   if (total > (active*1.5)) // depositing - create new strata layer and remove bottom one..
   {
+    if (couplingactive)
+    {
+      std::array<double, 9> displaced;
+      for (unsigned n = 0; n < 9; ++n) displaced[n] = strata[xyindex][9][n];
+      couplingdeep[xyindex].push_back(displaced);
+    }
     // start from bottom
     // remove bottom active layer
     // then move all from layer above into one below, up to the top layer
@@ -3908,6 +3988,7 @@ void LSDCatchmentModel::sort_active(int x,int y)
     coeff = active / total;
     for (unsigned n=1; n<=(G_MAX-1); n++)
     {
+      if (couplingactive) strata[xyindex][0][n-1] = 0.0;
       if ((grain[xyindex][n] > 0.0))
       {
         amount = coeff * (grain[xyindex][n]);
@@ -3940,8 +4021,12 @@ void LSDCatchmentModel::sort_active(int x,int y)
     int z = 9;
     for (unsigned n=1; n<=G_MAX-1; n++)
     {
-        strata[xyindex][z][n-1] = amount * dprop[n];
+        if (couplingactive)
+          strata[xyindex][z][n-1] = couplingdeep[xyindex].empty() ? 0.0 : couplingdeep[xyindex].back()[n-1];
+        else
+          strata[xyindex][z][n-1] = amount * dprop[n];
     }
+    if (couplingactive && !couplingdeep[xyindex].empty()) couplingdeep[xyindex].pop_back();
   }
 
 }
