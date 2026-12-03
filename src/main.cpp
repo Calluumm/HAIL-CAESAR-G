@@ -95,6 +95,7 @@ int main(int argc, char *argv[])
 
   std::string pname(argv[1]);
   std::string pfname(argv[2]);
+  LSDJulia::juliaEnabled();
   // The path name and the parameter file name, respectively.
   // Remember: argc[0] is the program name that you just typed in to the terminal.
   std::cout << "The pathname is: " << pname

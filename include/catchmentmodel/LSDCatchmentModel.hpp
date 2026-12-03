@@ -21,6 +21,7 @@
 
 #include "LSDGrainMatrix.hpp"
 #include "LSDRainfallRunoff.hpp"
+#include "LSDJulia.hpp"
 #include "TNT/tnt.h"   // Template Numerical Toolkit library: used for 2D Arrays.
 
 #ifndef LSDCatchmentModel_H
@@ -211,6 +212,16 @@ public:
   double couplingElevation(int row, int column) const { return elev[row + 1][column + 1]; }
   double couplingWater(int row, int column) const { return water_depth[row + 1][column + 1]; }
   double couplingSuspended(int row, int column) const { return Vsusptot[row + 1][column + 1]; }
+  double couplingWaterInput() const { return waterinput; }
+  double couplingWaterOutput() const { return waterOut; }
+  double couplingWaterStep() const { return time_step; }
+  double couplingPeakDepth() const { return maxdepth; }
+  int couplingRunoffCells() const
+  {
+    int count = 0;
+    for (int value : catchment_input_counter) count += value;
+    return count;
+  }
   bool couplingHasGrains(int row, int column) const { return index[row + 1][column + 1] != -9999; }
   double couplingGrain(int row, int column, int layer, int fraction) const
   {
@@ -474,6 +485,7 @@ public:
   void initialise_groundwater();
 
 private:
+  LSDJulia::Fields juliaFields();
 
   string dem_read_extension;
   string dem_write_extension;

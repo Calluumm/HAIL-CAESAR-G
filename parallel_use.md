@@ -32,6 +32,41 @@ Yo, whaddup! From thread number...3
 Goodbye, parallel region!
 ```
 
+## Optional julia gpu kernels
+
+Julia 1.10 or later required:
+
+```sh
+julia --project=julia -e 'using Pkg; Pkg.instantiate()'
+make julia=1 juliabin=julia -j2
+```
+
+This produces `bin/HAIL-CAESAR-julia.exe`, separately from the native
+executable. `make julia=1 clean` cleans only this build.
+Changing only the Julia source does not require rebuilding C++.
+
+Explicit parallel component required
+
+```sh
+OMP_NUM_THREADS=4 JULIA_NUM_THREADS=4 \
+HAIL_BACKEND=julia HAIL_JULIA_DEVICE=cpu \
+bin/HAIL-CAESAR-julia.exe /path/to/inputs/ simulation.params
+```
+
+`HAIL_JULIA_FASTMATH=1` to enable Julia `@fastmath` for the flux and depth arithmetic.
+Needs accuracy testing
+
+### AMD GPUs
+
+On the target AMD machine, install opt package and explicit:
+
+```sh
+julia --project=julia -e 'using Pkg; Pkg.add("AMDGPU"); using AMDGPU; @assert AMDGPU.functional()'
+OMP_NUM_THREADS=4 JULIA_NUM_THREADS=4 \
+HAIL_BACKEND=julia HAIL_JULIA_DEVICE=amdgpu HAIL_JULIA_FASTMATH=1 \
+bin/HAIL-CAESAR-julia.exe /path/to/inputs/ simulation.params
+```
+
 ## Troubleshooting
 
 __My system definitely has multiple processors/CPU cores, but I am only getting 1 thread reported?__

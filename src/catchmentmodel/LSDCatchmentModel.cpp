@@ -1716,8 +1716,8 @@ void LSDCatchmentModel::initialise_arrays()
 
   Tau = TNT::Array2D<double> (imax+2,jmax+2, 0.0);
 
-  catchment_input_x_coord = std::vector<int> (jmax * imax, 0);
-  catchment_input_y_coord = std::vector<int> (jmax * imax, 0);
+  catchment_input_x_coord = std::vector<int> (jmax * imax + 1, 0);
+  catchment_input_y_coord = std::vector<int> (jmax * imax + 1, 0);
 
   area_depth = TNT::Array2D<double> (imax + 2, jmax + 2, 0.0);
 
@@ -3060,8 +3060,26 @@ void LSDCatchmentModel::water_flux_out()
 //
 //
 // =-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+LSDJulia::Fields LSDCatchmentModel::juliaFields()
+{
+  return {
+    static_cast<int>(imax), static_cast<int>(jmax),
+    spatially_var_mannings ? 1 : 0, isSuspended[1] ? 1 : 0,
+    DX, get_flow_timestep(), gravity, mannings, hflow_threshold,
+    edgeslope, froude_limit, &elev[0][0], &water_depth[0][0],
+    &qx[0][0], &qy[0][0], &qxs[0][0], &qys[0][0],
+    &Vsusptot[0][0], &vel_dir[0][0][0], &spat_var_mannings[0][0],
+    &down_scan[0][0]
+  };
+}
+
 void LSDCatchmentModel::flow_route()
 {
+  if (LSDJulia::juliaEnabled())
+  {
+    LSDJulia::routeFlow(juliaFields());
+    return;
+  }
   double flow_timestep = get_flow_timestep();
 
   #pragma omp parallel for
@@ -3086,10 +3104,8 @@ void LSDCatchmentModel::flow_route()
       if (elev[x][y] > -9999) // to stop moving water in to -9999's on elev
       {
         // SPATIAL MANNINGS
-        if (spatially_var_mannings)
-        {
-            mannings = spat_var_mannings[x][y];
-        }
+        const double roughness = spatially_var_mannings
+          ? spat_var_mannings[x][y] : mannings;
         // routing in x direction
         if ((water_depth[x][y] > 0 || water_depth[x - 1][y] > 0) \
           && elev[x - 1][y] > -9999)
@@ -3111,7 +3127,7 @@ void LSDCatchmentModel::flow_route()
             qx[x][y] = ((qx[x][y] - (gravity * hflow \
                           * flow_timestep * tempslope)) \
                           / (1 + gravity * hflow * flow_timestep \
-                          * (mannings * mannings) * std::abs(qx[x][y]) \
+                          * (roughness * roughness) * std::abs(qx[x][y]) \
                           / std::pow(hflow, (10 / 3))));
             //if (oldqx != 0) qx[x][y] = (oldqx + qx[x][y]) / 2;
 
@@ -3206,7 +3222,7 @@ void LSDCatchmentModel::flow_route()
 
             //double oldqy = qy[x][y];
             qy[x][y] = ((qy[x][y] - (gravity * hflow * flow_timestep * tempslope)) /
-                        (1 + gravity * hflow * flow_timestep * (mannings * mannings) * std::abs(qy[x][y]) /
+                        (1 + gravity * hflow * flow_timestep * (roughness * roughness) * std::abs(qy[x][y]) /
                          std::pow(hflow, (10 / 3))));
             //if (oldqy != 0) qy[x][y] = (oldqy + qy[x][y]) / 2;
 
@@ -3258,6 +3274,11 @@ void LSDCatchmentModel::flow_route()
 // =-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
 void LSDCatchmentModel::depth_update()
 {
+  if (LSDJulia::juliaEnabled())
+  {
+    maxdepth = LSDJulia::updateDepth(juliaFields());
+    return;
+  }
   double flow_timestep = get_flow_timestep();
 
   maxdepth = 0;
@@ -3761,7 +3782,22 @@ void LSDCatchmentModel::get_catchment_input_points()
       }
     }
   }
-  if (totalinputpoints == 0) totalinputpoints = 1;
+  if (totalinputpoints == 0)
+  {
+    for (unsigned i = 2; i < imax; ++i)
+    {
+      for (unsigned j = 2; j < jmax; ++j)
+      {
+        if (elev[i][j] != no_data_value)
+        {
+          ++totalinputpoints;
+          catchment_input_x_coord[totalinputpoints] = i;
+          catchment_input_y_coord[totalinputpoints] = j;
+          ++catchment_input_counter[rfarea[i][j]];
+        }
+      }
+    }
+  }
   // Debug
   std::cout << totalinputpoints << std::endl;
 }

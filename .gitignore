@@ -1,6 +1,8 @@
 *.o
 *.out
 *.exe
+build/
+julia/Manifest.toml
 driver_functions_FJC/terraces/build/*
 driver_functions_FJC/swath_profiles/build/*
 driver_functions_Floodplains-Terraces/build/CMakeCache.txt
